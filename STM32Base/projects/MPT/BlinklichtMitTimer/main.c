@@ -15,23 +15,18 @@ typedef struct
     uint16_t ccr;   // compare:     on-time = CCR / f_cnt
 } BlinkMode;
 
-// Timer values (timer clock 48 MHz) - calculation see doku.md
+// Timer values 
 static const BlinkMode MODE_USER0  = { 3999, 5999, 1000 };
 static const BlinkMode MODE_USER1  = { 3999, 2999,  750 };
 static const BlinkMode MODE_WAKEUP = {  999, 5332, 3200 };
 
-// TEST: 10 -> timer 10x slower (effective 4.8 MHz), 1 -> normal (submission)
-#define PSC_SCALE 10
-
-// SysTick interrupt: 1 ms tick for SysDelay_Delay()
 void SysTick_Handler(void)
 {
     SysDelay_IncTicks();
 }
 
 // TIM3 interrupt: switches LED4 (low active, handled by LED_On/LED_Off)
-//   update (CNT == ARR -> 0) -> new period, LED on
-//   compare (CNT == CCR1)    -> LED off
+
 void TIM3_IRQHandler(void)
 {
     if (TIM3->SR & TIM_SR_UIF)
@@ -70,7 +65,7 @@ void TIM3_InitForCompareOutput(void)
 // mode: pointer to the PSC/ARR/CCR values
 void Blink_SetMode(const BlinkMode *mode)
 {
-    TIM3->PSC  = (mode->psc + 1) * PSC_SCALE - 1;
+    TIM3->PSC  = mode->psc;
     TIM3->ARR  = mode->arr;
     TIM3->CCR1 = mode->ccr;
 
@@ -96,7 +91,6 @@ int main(void)
     {
         button = Button_GetState();
 
-        // edge detection: react only to newly pressed buttons
         pressed    = button & ~lastButton;
         lastButton = button;
 
