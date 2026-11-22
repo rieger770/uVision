@@ -2,7 +2,7 @@
 
 ### Dokumentation zum Code
 
-Die LED an PC8 wird direkt von der Timer-Hardware geschaltet: PC8 ist als Alternate Function mit Kanal 3 von TIM3 verbunden. Im PWM-Mode 1 ist der Ausgang aktiv, solange der Zähler kleiner als CCR3 ist. Die Frequenz ergibt sich aus PSC und ARR, das Tastverhältnis aus CCR3. TIM3_InitForCompareOutput() schaltet die Takte ein, setzt PC8 auf die Alternate Function und konfiguriert Kanal 3 im PWM-Mode 1. Blink_SetMode() schreibt die Werte des gewählten Modus in PSC, ARR und CCR3, übernimmt sie per Update-Event sofort und startet den Timer. Die Hauptschleife fragt alle 10 ms die Tasten ab und reagiert nur auf neu gedrückte Tasten. Ein Interrupt ist für das Blinken nicht nötig.
+Die LED 4 an PC6 wird direkt von der Timer-Hardware geschaltet: PC6 ist als Alternate Function mit Kanal 1 von TIM3 verbunden. Im PWM-Mode 1 ist der Ausgang aktiv, solange der Zähler kleiner als CCR1 ist. Die Frequenz ergibt sich aus PSC und ARR, das Tastverhältnis aus CCR1. TIM3_InitForCompareOutput() schaltet die Takte ein, setzt PC6 auf die Alternate Function und konfiguriert Kanal 1 im PWM-Mode 1. Blink_SetMode() schreibt die Werte des gewählten Modus in PSC, ARR und CCR1, übernimmt sie per Update-Event sofort und startet den Timer. Die Hauptschleife fragt alle 10 ms die Tasten ab und reagiert nur auf neu gedrückte Tasten. Ein Interrupt ist für das Blinken nicht nötig.
 
 ### Berechnung der Timer und Prescalerwerte
 
@@ -48,4 +48,4 @@ TIM3 hat einen 16-Bit-Zähler und einen 16-Bit-Prescaler, eine Periode kann also
 
 **2. Welche Möglichkeiten gibt es, einen GPIO-Pin automatisch durch den Timer anzusteuern? Sind beliebige Kombinationen von GPIO-Pin und Timer möglich?**
 
-Über die OCxM-Bits im CCMR-Register kann der Ausgang bei einem Compare-Match aktiv, inaktiv oder getoggelt werden, er kann dauerhaft auf aktiv oder inaktiv gezwungen werden, oder er erzeugt im PWM-Mode 1 bzw. 2 ein PWM-Signal. Zusätzlich lassen sich die Polarität und ein One-Pulse-Mode einstellen. Beliebig kombinierbar sind Pin und Timer nicht: Ein Timerkanal kann nur auf die Pins geschaltet werden, für die er im Datenblatt als Alternate Function vorgesehen ist, z. B. TIM3_CH3 auf PC8. Andere Pins können nur per Software in einer Timer-ISR geschaltet werden.
+Über die OCxM-Bits im CCMR-Register kann der Ausgang bei einem Compare-Match aktiv, inaktiv oder getoggelt werden, er kann dauerhaft auf aktiv oder inaktiv gezwungen werden, oder er erzeugt im PWM-Mode 1 bzw. 2 ein PWM-Signal. Zusätzlich lassen sich die Polarität und ein One-Pulse-Mode einstellen. Beliebig kombinierbar sind Pin und Timer nicht: Ein Timerkanal kann nur auf die Pins geschaltet werden, für die er im Datenblatt als Alternate Function vorgesehen ist, z. B. TIM3_CH1 auf PC6. Andere Pins können nur per Software in einer Timer-ISR geschaltet werden.

@@ -19,25 +19,28 @@ static const BlinkMode MODE_USER0  = { 3999, 5999, 1000 };
 static const BlinkMode MODE_USER1  = { 3999, 2999,  750 };
 static const BlinkMode MODE_WAKEUP = {  999, 5332, 3200 };
 
+// TEST: 10 -> timer 10x slower (effective 4.8 MHz), 1 -> normal (submission)
+#define PSC_SCALE 10
+
 // SysTick interrupt: 1 ms tick for SysDelay_Delay()
 void SysTick_Handler(void)
 {
     SysDelay_IncTicks();
 }
 
-// Configures TIM3 channel 3 as PWM output on PC8.
+// Configures TIM3 channel 1 as PWM output on PC6 (LED 4).
 // The timer stays stopped until a mode is selected via Blink_SetMode().
 void TIM3_InitForCompareOutput(void)
 {
     GPIO_InitTypeDef initStruct;
 
-    // PC8 as alternate function (AF0 = TIM3_CH3)
+    // PC6 as alternate function (AF0 = TIM3_CH1)
     RCC->AHBENR |= RCC_AHBENR_GPIOCEN;
     GPIO_StructInit(&initStruct);
-    initStruct.GPIO_Pin  = GPIO_Pin_8;
+    initStruct.GPIO_Pin  = GPIO_Pin_6;
     initStruct.GPIO_Mode = GPIO_Mode_AF;
     GPIO_Init(GPIOC, &initStruct);
-    GPIO_PinAFConfig(GPIOC, GPIO_PinSource8, GPIO_AF_0);
+    GPIO_PinAFConfig(GPIOC, GPIO_PinSource6, GPIO_AF_0);
 
     // Enable clock for TIM3 (connected to APB1)
     RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
@@ -45,21 +48,21 @@ void TIM3_InitForCompareOutput(void)
     TIM3->CR1 = 0;                          // timer off, upcounter, edge-aligned
     TIM3->CR1 |= TIM_CR1_ARPE;              // ARR buffered (preload)
 
-    // Channel 3: PWM mode 1 (OC3M = 110) -> output active while CNT < CCR3
-    TIM3->CCMR2 &= ~(TIM_CCMR2_OC3M | TIM_CCMR2_CC3S);
-    TIM3->CCMR2 |= TIM_CCMR2_OC3M_2 | TIM_CCMR2_OC3M_1;
-    TIM3->CCMR2 |= TIM_CCMR2_OC3PE;         // CCR3 buffered (preload)
+    // Channel 1: PWM mode 1 (OC1M = 110) -> output active while CNT < CCR1
+    TIM3->CCMR1 &= ~(TIM_CCMR1_OC1M | TIM_CCMR1_CC1S);
+    TIM3->CCMR1 |= TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1M_1;
+    TIM3->CCMR1 |= TIM_CCMR1_OC1PE;         // CCR1 buffered (preload)
 
-    TIM3->CCER |= TIM_CCER_CC3E;            // connect channel 3 output to the pin
+    TIM3->CCER |= TIM_CCER_CC1E;            // connect channel 1 output to the pin
 }
 
 // Sets a new blink mode and (re)starts the timer.
 // mode: pointer to the PSC/ARR/CCR values
 void Blink_SetMode(const BlinkMode *mode)
 {
-    TIM3->PSC  = mode->psc;
+    TIM3->PSC  = (mode->psc + 1) * PSC_SCALE - 1;
     TIM3->ARR  = mode->arr;
-    TIM3->CCR3 = mode->ccr;
+    TIM3->CCR1 = mode->ccr;
 
     // update event: load preload registers now, reset CNT -> new period
     TIM3->EGR = TIM_EGR_UG;
