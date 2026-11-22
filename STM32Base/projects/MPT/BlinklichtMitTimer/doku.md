@@ -4,6 +4,8 @@
 
 Die LED4 (PC1, low-aktiv) wird über TIM3 im Interrupt geschaltet, da PC1 keinen Timerausgang besitzt. TIM3 zählt als Upcounter von 0 bis ARR, die Frequenz ergibt sich aus PSC und ARR, das Tastverhältnis aus CCR1. TIM3_InitForCompareOutput() initialisiert die LEDs über LED_Initialize(), konfiguriert TIM3 mit Kanal 1 im Output-Compare-Mode und aktiviert den Update- und den Compare-Interrupt. In TIM3_IRQHandler() wird die LED beim Update-Event (Beginn einer Periode) mit LED_On() eingeschaltet und beim Erreichen von CCR1 mit LED_Off() ausgeschaltet. Blink_SetMode() schreibt die Werte des gewählten Modus in PSC, ARR und CCR1, übernimmt sie per Update-Event sofort und startet den Timer. Die Hauptschleife fragt alle 10 ms die Tasten ab und reagiert nur auf neu gedrückte Tasten.
 
+Für die Feststellung der korrekten Funktionsweise habe ich die Clock beim Testen heruntergetaktet, und mit einer Stopuhr nachgezählt, ob das Verhältnis stimmt, für die Abgabe ist die Clock aber wieder standardmäßig auf 48Mhz eingestellt.
+
 ### Berechnung der Timer und Prescalerwerte
 
 Timertakt: HCLK = PCLK = 48 MHz (APB-Prescaler = 1, daher f_TIM = PCLK).
