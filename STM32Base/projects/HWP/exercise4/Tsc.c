@@ -1,6 +1,9 @@
 #include "Tsc.h"
 #include "Gpio.h"
 
+#define TSC_SAMPLES_NULL -1
+#define TSC_TOUCH_STOPPED -2
+
 static void Tsc_WriteByte(uint8_t data);
 static uint8_t Tsc_ReadByte(void);
 static inline void Tsc_Delay(void);
@@ -86,7 +89,7 @@ static int Tsc_ReadRaw(bool *touched, uint16_t *x, uint16_t *y)
 		*x = 0xFFFF;
 		*y = 0xFFFF;
 		
-		return -1;
+		return TSC_TOUCH_STOPPED;
 	}
 	
 	// We set CS to low to enable writing and reading 
@@ -100,6 +103,10 @@ static int Tsc_ReadRaw(bool *touched, uint16_t *x, uint16_t *y)
 	uint8_t lowByte = Tsc_ReadByte();
 	
 	// Todo x* = high | low correctly shifted and masked
+	highByte = (0b01111111) & highByte;
+	lowByte = lowByte >> 3;
+	*x = (highByte << 5) | lowByte;
+	
 	
 	// Y-Pos as 12 Bit Value
 	Tsc_WriteByte(0x90);
@@ -108,7 +115,11 @@ static int Tsc_ReadRaw(bool *touched, uint16_t *x, uint16_t *y)
 	lowByte = Tsc_ReadByte();
 	
 	// Todo y* = high | low correctly shifted and masked
-
+	highByte = (0b01111111) & highByte; // set MSB to 0
+	lowByte = lowByte >> 3;
+	*y = (highByte << 5) | lowByte;
+	
+	
 	Gpio_Set(GPIO_ID_TOUCH_CS, true);
 	
 	Tsc_Delay();
@@ -118,7 +129,7 @@ static int Tsc_ReadRaw(bool *touched, uint16_t *x, uint16_t *y)
 	
 	if(!*touched)
 	{
-		return -2;
+		return TSC_TOUCH_STOPPED;
 	}
 	
 	
@@ -127,7 +138,41 @@ static int Tsc_ReadRaw(bool *touched, uint16_t *x, uint16_t *y)
 
 int Tsc_Read(bool *touched, uint16_t * x, uint16_t * y, uint8_t samples)
 {
-
+	// Buffer für x und y
+	uint32_t Buffer_X = 0;
+	uint32_t Buffer_Y = 0;
+	
+	if(samples == 0) 
+	{
+		*touched = false;
+		*x = 0xFFFF;
+		*y = 0xFFFF;
+		return TSC_SAMPLES_NULL;
+	}
+	
+	// call Tsc_ReadRaw() samples times
+	for(uint8_t sample = 0; sample < samples; sample++)
+	{
+		Tsc_ReadRaw(touched, x, y);
+		
+		// handle a interrupted touch
+		if(!*touched)
+		{
+			*x = 0xFFFF;
+			*y = 0xFFFF;
+			return TSC_TOUCH_STOPPED;
+		}
+		Buffer_X += *x;
+		Buffer_Y += *y;
+		
+		// calculate statistic mean
+		*x = Buffer_X / samples;
+		*y = Buffer_Y / samples;
+		
+	}
+	
+	return 0;
+	
 }
 
 static inline void Tsc_Delay(void)
