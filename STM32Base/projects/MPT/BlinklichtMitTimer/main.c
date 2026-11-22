@@ -4,6 +4,7 @@
 
 #include "stm32f0xx_conf.h"
 #include "board_button.h"
+#include "board_led.h"
 #include "sysdelay.h"
 
 // One blink mode: timer values for frequency and duty cycle
@@ -28,19 +29,28 @@ void SysTick_Handler(void)
     SysDelay_IncTicks();
 }
 
-// Configures TIM3 channel 1 as PWM output on PC6 (LED 4).
+// TIM3 interrupt: switches LED4 (low active, handled by LED_On/LED_Off)
+//   update (CNT == ARR -> 0) -> new period, LED on
+//   compare (CNT == CCR1)    -> LED off
+void TIM3_IRQHandler(void)
+{
+    if (TIM3->SR & TIM_SR_UIF)
+    {
+        TIM3->SR = ~TIM_SR_UIF;             // clear update flag
+        LED_On(LED4);
+    }
+    if (TIM3->SR & TIM_SR_CC1IF)
+    {
+        TIM3->SR = ~TIM_SR_CC1IF;           // clear compare flag
+        LED_Off(LED4);
+    }
+}
+
+// Configures TIM3 with update and compare interrupt for LED4.
 // The timer stays stopped until a mode is selected via Blink_SetMode().
 void TIM3_InitForCompareOutput(void)
 {
-    GPIO_InitTypeDef initStruct;
-
-    // PC6 as alternate function (AF0 = TIM3_CH1)
-    RCC->AHBENR |= RCC_AHBENR_GPIOCEN;
-    GPIO_StructInit(&initStruct);
-    initStruct.GPIO_Pin  = GPIO_Pin_6;
-    initStruct.GPIO_Mode = GPIO_Mode_AF;
-    GPIO_Init(GPIOC, &initStruct);
-    GPIO_PinAFConfig(GPIOC, GPIO_PinSource6, GPIO_AF_0);
+    LED_Initialize();                       // LEDs as GPIO outputs, all off
 
     // Enable clock for TIM3 (connected to APB1)
     RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
@@ -48,12 +58,12 @@ void TIM3_InitForCompareOutput(void)
     TIM3->CR1 = 0;                          // timer off, upcounter, edge-aligned
     TIM3->CR1 |= TIM_CR1_ARPE;              // ARR buffered (preload)
 
-    // Channel 1: PWM mode 1 (OC1M = 110) -> output active while CNT < CCR1
+    // Channel 1: output compare, frozen (no pin, only sets CC1IF)
     TIM3->CCMR1 &= ~(TIM_CCMR1_OC1M | TIM_CCMR1_CC1S);
-    TIM3->CCMR1 |= TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1M_1;
     TIM3->CCMR1 |= TIM_CCMR1_OC1PE;         // CCR1 buffered (preload)
 
-    TIM3->CCER |= TIM_CCER_CC1E;            // connect channel 1 output to the pin
+    TIM3->DIER |= TIM_DIER_UIE | TIM_DIER_CC1IE;    // update + compare interrupt
+    NVIC_EnableIRQ(TIM3_IRQn);
 }
 
 // Sets a new blink mode and (re)starts the timer.
@@ -65,6 +75,7 @@ void Blink_SetMode(const BlinkMode *mode)
     TIM3->CCR1 = mode->ccr;
 
     // update event: load preload registers now, reset CNT -> new period
+    TIM3->SR  = 0;                          // discard old pending flags
     TIM3->EGR = TIM_EGR_UG;
 
     TIM3->CR1 |= TIM_CR1_CEN;               // start timer

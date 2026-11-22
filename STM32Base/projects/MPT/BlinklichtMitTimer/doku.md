@@ -2,7 +2,7 @@
 
 ### Dokumentation zum Code
 
-Die LED 4 an PC6 wird direkt von der Timer-Hardware geschaltet: PC6 ist als Alternate Function mit Kanal 1 von TIM3 verbunden. Im PWM-Mode 1 ist der Ausgang aktiv, solange der Zähler kleiner als CCR1 ist. Die Frequenz ergibt sich aus PSC und ARR, das Tastverhältnis aus CCR1. TIM3_InitForCompareOutput() schaltet die Takte ein, setzt PC6 auf die Alternate Function und konfiguriert Kanal 1 im PWM-Mode 1. Blink_SetMode() schreibt die Werte des gewählten Modus in PSC, ARR und CCR1, übernimmt sie per Update-Event sofort und startet den Timer. Die Hauptschleife fragt alle 10 ms die Tasten ab und reagiert nur auf neu gedrückte Tasten. Ein Interrupt ist für das Blinken nicht nötig.
+Die LED4 (PC1, low-aktiv) wird über TIM3 im Interrupt geschaltet, da PC1 keinen Timerausgang besitzt. TIM3 zählt als Upcounter von 0 bis ARR, die Frequenz ergibt sich aus PSC und ARR, das Tastverhältnis aus CCR1. TIM3_InitForCompareOutput() initialisiert die LEDs über LED_Initialize(), konfiguriert TIM3 mit Kanal 1 im Output-Compare-Mode und aktiviert den Update- und den Compare-Interrupt. In TIM3_IRQHandler() wird die LED beim Update-Event (Beginn einer Periode) mit LED_On() eingeschaltet und beim Erreichen von CCR1 mit LED_Off() ausgeschaltet. Blink_SetMode() schreibt die Werte des gewählten Modus in PSC, ARR und CCR1, übernimmt sie per Update-Event sofort und startet den Timer. Die Hauptschleife fragt alle 10 ms die Tasten ab und reagiert nur auf neu gedrückte Tasten.
 
 ### Berechnung der Timer und Prescalerwerte
 
