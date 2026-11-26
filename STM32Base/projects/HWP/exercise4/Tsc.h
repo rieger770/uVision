@@ -2,7 +2,7 @@
 #define TSC_H
 
 #include <stdint.h>
-#include <stdbool.h>>
+#include <stdbool.h>
 
 
 void Tsc_initialize(void);
@@ -22,6 +22,8 @@ and the function returns immediately.
 ******************************************************************************/
 int Tsc_Read(bool *touched, uint16_t * x, uint16_t * y, uint8_t samples);
 
+void Tsc_Calibrate();
 
+void Tsc_ToLcd(uint16_t tscX, uint16_t tscY, int16_t *lcdX, int16_t *lcdY);
 
 #endif // TSC_H
