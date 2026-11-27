@@ -1,5 +1,8 @@
 #include <stm32f072xb.h>
 #include "Lcd.h"
+#include "StateMachine.h"
+#include "Tsc.h"
+
 
 void Systemconfig_Clock(void);
 
@@ -7,21 +10,8 @@ int main() {
     Systemconfig_Clock();
 
     Lcd_Initialize();
-		//240x320
-		// R:5 G:6 B:5 -> max. Values 31, 63, 31
-		RGB565_t red = { .R = 31, .G = 0, .B = 0};
-		RGB565_t black = { .R = 0, .G = 0, .B = 0};
-		RGB565_t white = { .R = 31, .G = 63, .B = 31};
-		Lcd_FillRectangle(0,0,150,120, black);
-		Lcd_FillRectangle(10,10,120,30, red);
-		Lcd_FillRectangle(10,40,120,30, white);
-		Lcd_FillRectangle(10,70,120,30, red);
-	
-		const char* string = "FH Hagenberg\n\tHSD";
-		Lcd_Print(10, 150, string,black,white,&Consolas);
-		
-		Lcd_Draw(10, 180, Image.Width, Image.Height, Image.Data);
-    while (true) {}
+		Tsc_Initialize();
+		StateMachine_Run(&STATE_CALIBRATE);
 }
 
 void Systemconfig_Clock(void) {

@@ -340,7 +340,7 @@
               <MiscControls></MiscControls>
               <Define></Define>
               <Undefine></Undefine>
-              <IncludePath>.\ModuleLCD;.\Modules</IncludePath>
+              <IncludePath>.\ModuleLCD;.\Modules;.\ModuleTSC;.\ModuleStateMachine</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -382,16 +382,6 @@
       </TargetOption>
       <Groups>
         <Group>
-          <GroupName>Source Group 1</GroupName>
-          <Files>
-            <File>
-              <FileName>main.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\main.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
           <GroupName>Module</GroupName>
           <Files>
             <File>
@@ -415,44 +405,24 @@
               <FilePath>.\Modules\Timer.h</FilePath>
             </File>
             <File>
-              <FileName>State_A.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\State_A.c</FilePath>
-            </File>
-            <File>
-              <FileName>State_B.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\State_B.c</FilePath>
-            </File>
-            <File>
-              <FileName>StateMachine.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>.\StateMachine.h</FilePath>
-            </File>
-            <File>
-              <FileName>StateMachine.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\StateMachine.c</FilePath>
-            </File>
-            <File>
               <FileName>EventQueue.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\EventQueue.c</FilePath>
+              <FilePath>.\Modules\EventQueue.c</FilePath>
             </File>
             <File>
               <FileName>EventQueue.h</FileName>
               <FileType>5</FileType>
-              <FilePath>.\EventQueue.h</FilePath>
+              <FilePath>.\Modules\EventQueue.h</FilePath>
             </File>
             <File>
               <FileName>Key.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Key.c</FilePath>
+              <FilePath>.\Modules\Key.c</FilePath>
             </File>
             <File>
               <FileName>Key.h</FileName>
               <FileType>5</FileType>
-              <FilePath>.\Key.h</FilePath>
+              <FilePath>.\Modules\Key.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -559,14 +529,49 @@
           </GroupOption>
           <Files>
             <File>
-              <FileName>Tsc.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>.\Tsc.h</FilePath>
-            </File>
-            <File>
               <FileName>Tsc.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Tsc.c</FilePath>
+              <FilePath>.\ModuleTSC\Tsc.c</FilePath>
+            </File>
+            <File>
+              <FileName>Tsc.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\ModuleTSC\Tsc.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>ModuleStateMachine</GroupName>
+          <Files>
+            <File>
+              <FileName>State_Calibrate.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\ModuleStateMachine\State_Calibrate.c</FilePath>
+            </File>
+            <File>
+              <FileName>State_Paint.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\ModuleStateMachine\State_Paint.c</FilePath>
+            </File>
+            <File>
+              <FileName>StateMachine.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\ModuleStateMachine\StateMachine.c</FilePath>
+            </File>
+            <File>
+              <FileName>StateMachine.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\ModuleStateMachine\StateMachine.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>main</GroupName>
+          <Files>
+            <File>
+              <FileName>main.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\main.c</FilePath>
             </File>
           </Files>
         </Group>

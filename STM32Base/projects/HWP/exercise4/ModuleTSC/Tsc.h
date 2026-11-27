@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 
-void Tsc_initialize(void);
+void Tsc_Initialize(void);
 
 
 
