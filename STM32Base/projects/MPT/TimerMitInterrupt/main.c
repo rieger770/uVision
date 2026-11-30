@@ -2,9 +2,11 @@
 #include "board_button.h"
 #include "board_led.h"
 #include "sysdelay.h"
-#include <stdbool.h>
 
-void SysClk_24MHz(void);
+// macros
+#define PSC_CYCLES ((48000000 / 1000) - 1) // 1ms
+#define ARR_COUNT (100 - 1) // trigger every 100ms
+
 
 void SysTick_Handler(void)
 {
@@ -19,14 +21,19 @@ void EXTI0_1_IRQHandler(void)
 		// clear the pending flag by writing 0x0001 to the register
 		EXTI->PR = GPIO_Pin_0;
 		
-		// todo toggle LED
+		//   toggle LED
+		LED_Toggle(LED4);
+		TIM3->CR1 |= TIM_CR1_CEN;
 	}
 	else if(EXTI->PR & GPIO_Pin_1)
 	{
 		// we got an interrupt on USER1 pin (PD1)
 		EXTI->PR = GPIO_Pin_1;
 		
-		// todo toggle LED
+		//   toggle LED
+		LED_Toggle(LED5);
+		TIM3->CR1 &= ~TIM_CR1_CEN; // stop timer
+		LED_Off(LED3); // turn flashing led off
 	}
 }
 
@@ -45,52 +52,52 @@ void EXTI_Initialize(void)
 	// configure trigger (Rising edge)
 	EXTI->RTSR |= GPIO_Pin_0 | GPIO_Pin_1;
 	
-	// todo clear pending register
+	//   clear pending register
+	EXTI->PR = GPIO_Pin_0 | GPIO_Pin_1;
 	
 	// configure NVIC and enable the EXTI0_1 IRQ
-	NVIC_EnableIRQ(EXTI_1_IRQn);
+	NVIC_EnableIRQ(EXTI0_1_IRQn);
 	
+}
+
+void TIM3_Initialize(void)
+{
+	RCC->APB1ENR |= RCC_APB1ENR_TIM3EN; // clock for tim3
+
+	TIM3->PSC = PSC_CYCLES; // set prescaler to 1ms
+	TIM3->ARR = ARR_COUNT; // set ARR to 100 (99+1)
+	TIM3->EGR = TIM_EGR_UG; // force update to set arr and psc
+	TIM3->SR &= ~TIM_SR_UIF; // reset update flag
+	TIM3->DIER |= TIM_DIER_UIE; // allow interrupt for NVIC
+
+	NVIC_EnableIRQ(TIM3_IRQn);
+
+}
+
+void TIM3_IRQHandler(void)
+{
+	if (TIM3->SR & TIM_SR_UIF)      // check for update flage
+	{
+		TIM3->SR &= ~TIM_SR_UIF;    // delete flag
+		LED_Toggle(LED3);
+	}
 }
 
 int main(void)	
 {
+	SysTick_Config(SystemCoreClock / 1000);   // 1 ms pro Tick
 	Button_Initialize();
 	LED_Initialize();
-	SysTick_Config(SystemCoreClock / 1000);   // 1 ms pro Tick
-	
+	TIM3_Initialize();
+	EXTI_Initialize();
 
+	while(1)
+	{
+		
+	}
 }
 
 
 
-void SysClk_24MHz(void)
-{
-    // select HSI
-    RCC->CFGR &= ~RCC_CFGR_SW;
-		// wait for selection
-    while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI);
-		// disable PLL
-    RCC->CR &= ~RCC_CR_PLLON;
-		// wait for PLL 
-    while (RCC->CR & RCC_CR_PLLRDY);
-
-    //	Reset PLLSRC und PLLMUL
-    RCC->CFGR &= ~(RCC_CFGR_PLLSRC | RCC_CFGR_PLLMUL);
-		// Set PLLSRC to HSI / 2 and PLLMUL to 6
-    RCC->CFGR |= RCC_CFGR_PLLSRC_HSI_DIV2 | RCC_CFGR_PLLMUL6;
-
-    // enable PLL
-    RCC->CR |= RCC_CR_PLLON;
-		// wait for PLL
-    while (!(RCC->CR & RCC_CR_PLLRDY));
-
-    // Sysclk to PLL
-    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;
-		// wait for change
-    while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL);
-
-    // update systemcore clock
-    SystemCoreClockUpdate();
-}
 
 
