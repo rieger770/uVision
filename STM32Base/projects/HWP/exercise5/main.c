@@ -1,8 +1,10 @@
-#include <stm32f072xb.h>
+#include "Adc.h"
+#include "EventQueue.h"
 #include "Lcd.h"
-#include "StateMachine.h"
 #include "Tsc.h"
-
+#include <stm32f072xb.h>
+#include <stdio.h>
+#include "StateMachine.h"
 
 void Systemconfig_Clock(void);
 
@@ -10,8 +12,11 @@ int main() {
     Systemconfig_Clock();
 
     Lcd_Initialize();
-		Tsc_Initialize();
-		StateMachine_Run(&STATE_CALIBRATE);
+    Tsc_Initialize();
+    Adc_Initialize();   // the ADC is calibrated and enabled in State_Calibration
+    EventQueue_Initialize();
+
+    StateMachine_Run(&State_Calibration);
 }
 
 void Systemconfig_Clock(void) {
