@@ -449,6 +449,11 @@
               <FileType>1</FileType>
               <FilePath>..\..\..\system\board\board_led.c</FilePath>
             </File>
+            <File>
+              <FileName>board_uart3.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\system\board\board_uart3.c</FilePath>
+            </File>
           </Files>
         </Group>
       </Groups>

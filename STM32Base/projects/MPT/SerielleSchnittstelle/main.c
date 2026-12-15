@@ -1,103 +1,94 @@
 #include "stm32f0xx_conf.h"
 #include "board_button.h"
 #include "board_led.h"
+#include "board_uart3.h"
 #include "sysdelay.h"
 
 // macros
-#define PSC_CYCLES ((48000000 / 1000) - 1) // 1ms
-#define ARR_COUNT (100 - 1) // trigger every 100ms
+#define DEBOUNCE_MS 20 // read buttons every 20ms (debounce)
 
 
 void SysTick_Handler(void)
 {
-    SysDelay_IncTicks();
+	SysDelay_IncTicks();
 }
 
-void EXTI0_1_IRQHandler(void)
+// check buttons and send the matching command once per press
+static void Button_SendCommand(void)
 {
-	if(EXTI->PR & GPIO_Pin_0)
+	static uint32_t buttonsOld = 0; // button state of last check
+	static uint32_t lastTick = 0;   // tick of last check
+	uint32_t buttonsNew;
+	uint32_t pressed;
+
+	// only check every DEBOUNCE_MS -> bouncing is ignored
+	if((SysDelay_GetTicks() - lastTick) < DEBOUNCE_MS)
 	{
-		// we got an interrupt on USER0 pin (PD0)
-		// clear the pending flag by writing 0x0001 to the register
-		EXTI->PR = GPIO_Pin_0;
-		
-		//   toggle LED
-		LED_Toggle(LED4);
-		TIM3->CR1 |= TIM_CR1_CEN;
+		return;
 	}
-	else if(EXTI->PR & GPIO_Pin_1)
+	lastTick = SysDelay_GetTicks();
+
+	buttonsNew = Button_GetState();
+	// rising edge: button is pressed now, but was not pressed before
+	pressed = buttonsNew & ~buttonsOld;
+	buttonsOld = buttonsNew;
+
+	if(pressed & BUTTON_USER0_MASK)
 	{
-		// we got an interrupt on USER1 pin (PD1)
-		EXTI->PR = GPIO_Pin_1;
-		
-		//   toggle LED
-		LED_Toggle(LED5);
-		TIM3->CR1 &= ~TIM_CR1_CEN; // stop timer
-		LED_Off(LED3); // turn flashing led off
+		UART3_PutChar('0');
 	}
-}
-
-void EXTI_Initialize(void)
-{
-	// activate clock for syscfg register to configure external interrupt
-	RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
-	
-	// configure EXTI register in SYSCFG to enable PD0 and PD1 as source for interrupt
-	SYSCFG->EXTICR[0] &= ~(SYSCFG_EXTICR1_EXTI0 | SYSCFG_EXTICR1_EXTI1);
-	SYSCFG->EXTICR[0] |= (SYSCFG_EXTICR1_EXTI0_PD | SYSCFG_EXTICR1_EXTI1_PD);
-	
-	// configure mask bit to enable IRQ from line 0 and 1
-	EXTI->IMR = GPIO_Pin_0 | GPIO_Pin_1;
-	
-	// configure trigger (Rising edge)
-	EXTI->RTSR |= GPIO_Pin_0 | GPIO_Pin_1;
-	
-	//   clear pending register
-	EXTI->PR = GPIO_Pin_0 | GPIO_Pin_1;
-	
-	// configure NVIC and enable the EXTI0_1 IRQ
-	NVIC_EnableIRQ(EXTI0_1_IRQn);
-	
-}
-
-void TIM3_Initialize(void)
-{
-	RCC->APB1ENR |= RCC_APB1ENR_TIM3EN; // clock for tim3
-
-	TIM3->PSC = PSC_CYCLES; // set prescaler to 1ms
-	TIM3->ARR = ARR_COUNT; // set ARR to 100 (99+1)
-	TIM3->EGR = TIM_EGR_UG; // force update to set arr and psc
-	TIM3->SR &= ~TIM_SR_UIF; // reset update flag
-	TIM3->DIER |= TIM_DIER_UIE; // allow interrupt for NVIC
-
-	NVIC_EnableIRQ(TIM3_IRQn);
-
-}
-
-void TIM3_IRQHandler(void)
-{
-	if (TIM3->SR & TIM_SR_UIF)      // check for update flage
+	if(pressed & BUTTON_USER1_MASK)
 	{
-		TIM3->SR &= ~TIM_SR_UIF;    // delete flag
-		LED_Toggle(LED3);
+		UART3_PutChar('1');
+	}
+	if(pressed & BUTTON_WAKEUP_MASK)
+	{
+		UART3_PutChar('W');
 	}
 }
 
-int main(void)	
+// toggle the LED that belongs to the received command
+static void LED_HandleCommand(int32_t command)
 {
+	switch(command)
+	{
+		case '0':
+			LED_Toggle(LED4);
+			break;
+		case '1':
+			LED_Toggle(LED5);
+			break;
+		case 'W':
+			LED_Toggle(LED3);
+			break;
+		default:
+			// unknown command - ignore
+			break;
+	}
+}
+
+int main(void)
+{
+	int32_t rxChar; // received char or UART_NO_RX_DATA
+
 	SysTick_Config(SystemCoreClock / 1000);   // 1 ms pro Tick
 	Button_Initialize();
 	LED_Initialize();
-	TIM3_Initialize();
-	EXTI_Initialize();
+	UART3_Initialize();
+
+	// send text once at start (string ends with terminating 0)
+	UART3_PutStr("MPT3 Hello World\r\n");
 
 	while(1)
 	{
-		
+		// send: buttons -> command
+		Button_SendCommand();
+
+		// receive: command -> LED
+		rxChar = UART3_GetChar();
+		if(rxChar != UART_NO_RX_DATA)
+		{
+			LED_HandleCommand(rxChar);
+		}
 	}
 }
-
-
-
-
-
