@@ -36,26 +36,29 @@ static void DrawCorner(uint8_t index, RGB565_t color) {
                       CAL_OBJ_SIZE, CAL_OBJ_SIZE, color);
 }
 
+// Calculates scale and offset so that Tsc_ToLcd returns display coordinates:
+//   lcd = scale * (tsc - offset)
+// The user touches the center of each square, which is CAL_OBJ_SIZE / 2
+// pixels away from the display edge.
 static void CalculateCalibration(void) {
-    calData.x_offset = ((float)rawCorners[0].x + (float)rawCorners[2].x) / 2.0f;
+    float left   = ((float)rawCorners[0].x + (float)rawCorners[2].x) / 2.0f;
+    float right  = ((float)rawCorners[1].x + (float)rawCorners[3].x) / 2.0f;
+    float top    = ((float)rawCorners[0].y + (float)rawCorners[1].y) / 2.0f;
+    float bottom = ((float)rawCorners[2].y + (float)rawCorners[3].y) / 2.0f;
 
-    calData.y_offset = ((float)rawCorners[0].y + (float)rawCorners[1].y) / 2.0f;
-
-    float distTopX    = (float)rawCorners[1].x - (float)rawCorners[0].x;
-    float distBottomX = (float)rawCorners[3].x - (float)rawCorners[2].x;
-    float avgDistX    = (distTopX + distBottomX) / 2.0f;
-
-    if (avgDistX != 0.0f) {
-        calData.x_scale = (float)(LCD_WIDTH - CAL_OBJ_SIZE) / avgDistX;
+    // Distance between the square centers: in pixels / in raw TSC units.
+    calData.x_scale = 1.0f;
+    calData.y_scale = 1.0f;
+    if (right != left) {
+        calData.x_scale = (float)(LCD_WIDTH - CAL_OBJ_SIZE) / (right - left);
+    }
+    if (bottom != top) {
+        calData.y_scale = (float)(LCD_HEIGHT - CAL_OBJ_SIZE) / (bottom - top);
     }
 
-    float distLeftY  = (float)rawCorners[2].y - (float)rawCorners[0].y;
-    float distRightY = (float)rawCorners[3].y - (float)rawCorners[1].y;
-    float avgDistY   = (distLeftY + distRightY) / 2.0f;
-
-    if (avgDistY != 0.0f) {
-        calData.y_scale = (float)(LCD_HEIGHT - CAL_OBJ_SIZE) / avgDistY;
-    }
+    // Raw TSC value which corresponds to pixel 0.
+    calData.x_offset = left - ((float)CAL_OBJ_SIZE / 2.0f) / calData.x_scale;
+    calData.y_offset = top  - ((float)CAL_OBJ_SIZE / 2.0f) / calData.y_scale;
 
     Tsc_SetCalibration(&calData);
 }

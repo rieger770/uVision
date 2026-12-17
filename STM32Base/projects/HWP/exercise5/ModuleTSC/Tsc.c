@@ -234,6 +234,19 @@ void Tsc_Calibrate()
     Tsc_OffsetY = top  - (CAL_SQUARE / 2.0f) / Tsc_ScaleY;
 }
 
+void Tsc_SetCalibration(Tsc_Calibration_t const * calibration)
+{
+    if(calibration == 0)
+    {
+        return;
+    }
+
+    Tsc_OffsetX = calibration->x_offset;
+    Tsc_OffsetY = calibration->y_offset;
+    Tsc_ScaleX  = calibration->x_scale;
+    Tsc_ScaleY  = calibration->y_scale;
+}
+
 void Tsc_ToLcd(uint16_t tscX, uint16_t tscY, int16_t *lcdX, int16_t *lcdY)
 {
     *lcdX = (int16_t)(Tsc_ScaleX * ((float)tscX - Tsc_OffsetX));

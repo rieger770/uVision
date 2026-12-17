@@ -340,7 +340,7 @@
               <MiscControls></MiscControls>
               <Define></Define>
               <Undefine></Undefine>
-              <IncludePath>.\ModuleLCD;.\Modules;.\ModuleTSC;.\ModuleStateMachine</IncludePath>
+              <IncludePath>.\ModuleLCD;.\Modules;.\ModuleTSC;.\ModuleStateMachine;.\ModuleADC</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -423,6 +423,31 @@
               <FileName>Key.h</FileName>
               <FileType>5</FileType>
               <FilePath>.\Modules\Key.h</FilePath>
+            </File>
+            <File>
+              <FileName>Display.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Modules\Display.c</FilePath>
+            </File>
+            <File>
+              <FileName>Display.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Modules\Display.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>ModuleADC</GroupName>
+          <Files>
+            <File>
+              <FileName>Adc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\ModuleADC\Adc.c</FilePath>
+            </File>
+            <File>
+              <FileName>Adc.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\ModuleADC\Adc.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -549,9 +574,9 @@
               <FilePath>.\ModuleStateMachine\State_Calibrate.c</FilePath>
             </File>
             <File>
-              <FileName>State_Paint.c</FileName>
+              <FileName>State_Oscilloscope.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\ModuleStateMachine\State_Paint.c</FilePath>
+              <FilePath>.\ModuleStateMachine\State_Oscilloscope.c</FilePath>
             </File>
             <File>
               <FileName>StateMachine.c</FileName>

@@ -5,13 +5,19 @@
 #include <stdint.h>
 
 
-#define ADC_ERROR_INVALID_ARGUMENT     1 // Invalid channel or null pointer.
-#define ADC_ERROR_GPIO                 2 // The GPIO could not be configured.
-#define ADC_ERROR_DISABLE_TIMEOUT      3 // The ADC could not be disabled in time.
-#define ADC_ERROR_CALIBRATION_TIMEOUT  4 // The calibration did not complete in time.
-#define ADC_ERROR_ENABLE_TIMEOUT       5 // The ADC did not become ready (ADRDY) in time.
-#define ADC_ERROR_NOT_ENABLED          6 // Adc_Read was called before Adc_Calibrate.
-#define ADC_ERROR_CONVERSION_TIMEOUT   7 // The conversion did not complete (EOC) in time.
+/*******************************************************************************
+  Error codes returned by the functions of this module.
+*******************************************************************************/
+#define ADC_ERROR_NONE                 0 // Success.
+#define ADC_ERROR_INVALID_CHANNEL      1 // The channel is not a valid Adc_Channel_t.
+#define ADC_ERROR_NULL_POINTER         2 // The value pointer is a null pointer.
+#define ADC_ERROR_GPIO                 3 // The GPIO could not be configured.
+#define ADC_ERROR_STOP_TIMEOUT         4 // An ongoing conversion could not be stopped (ADSTP).
+#define ADC_ERROR_DISABLE_TIMEOUT      5 // The ADC could not be disabled (ADEN).
+#define ADC_ERROR_CALIBRATION_TIMEOUT  6 // The calibration did not complete (ADCAL).
+#define ADC_ERROR_ENABLE_TIMEOUT       7 // The ADC did not become ready (ADRDY).
+#define ADC_ERROR_NOT_ENABLED          8 // Adc_Read was called before Adc_Calibrate.
+#define ADC_ERROR_CONVERSION_TIMEOUT   9 // The conversion did not complete (EOC).
 
 
 /*******************************************************************************

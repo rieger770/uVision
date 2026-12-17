@@ -24,6 +24,24 @@ int Tsc_Read(bool *touched, uint16_t * x, uint16_t * y, uint8_t samples);
 
 void Tsc_Calibrate();
 
+/******************************************************************************
+Calibration data used by Tsc_ToLcd:
+  lcd = scale * (tsc - offset)
+******************************************************************************/
+typedef struct Tsc_Calibration_s {
+  float x_offset;
+  float y_offset;
+  float x_scale;
+  float y_scale;
+} Tsc_Calibration_t;
+
+/******************************************************************************
+Sets the calibration data used by Tsc_ToLcd (alternative to Tsc_Calibrate if
+the calibration is performed by the application).
+calibration: the calibration data. Ignored if it is a null pointer.
+******************************************************************************/
+void Tsc_SetCalibration(Tsc_Calibration_t const * calibration);
+
 void Tsc_ToLcd(uint16_t tscX, uint16_t tscY, int16_t *lcdX, int16_t *lcdY);
 
 #endif // TSC_H

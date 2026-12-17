@@ -20,6 +20,14 @@
 #define LCD_Command 0
 #define LCD_Data 1
 
+// Predefined colors (declared in Lcd.h).
+RGB565_t const RGB565_BLACK = { .R = 0,  .G = 0,  .B = 0  };
+RGB565_t const RGB565_GREY  = { .R = 16, .G = 32, .B = 16 };
+RGB565_t const RGB565_WHITE = { .R = 31, .G = 63, .B = 31 };
+RGB565_t const RGB565_RED   = { .R = 31, .G = 0,  .B = 0  };
+RGB565_t const RGB565_GREEN = { .R = 0,  .G = 63, .B = 0  };
+RGB565_t const RGB565_BLUE  = { .R = 0,  .G = 0,  .B = 31 };
+
 // Mask for write enable with cleared dataline and reset of write (disable)
 static uint32_t const GPIO_LCD_BSSR_WRITE_ON = (uint32_t)(CLEAR_WR_MASK | CLEAR_DATALINE_MASK); // 0x04FF0000
 static uint32_t const GPIO_LCD_BSSR_WRITE_OFF = (uint32_t)(SET_WR_MASK);	// 0x00000400
