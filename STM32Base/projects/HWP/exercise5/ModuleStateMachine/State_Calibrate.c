@@ -1,130 +1,173 @@
+// State Calibration
+//
+// 1. Touch screen calibration: a target is shown in each corner of the display,
+// one after the other. The raw TSC position of each touch is stored.
+// 2. ADC calibration (Adc_Calibrate).
+// When both calibrations are done, the state machine enters State_Oscilloscope.
 #include "StateMachine.h"
 #include "Adc.h"
 #include "Lcd.h"
 #include "Tsc.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
-#define CAL_OBJ_SIZE    20U
-#define CAL_SAMPLES     16U
+
+// Configuration
+
+#define TARGET_SIZE     24      // edge length of a calibration target in px
+#define TARGET_CENTER   (TARGET_SIZE / 2)
+#define TOUCH_SAMPLES   32      // averaged TSC samples per touch
+
+typedef enum {
+  CORNER_TOP_LEFT,
+  CORNER_TOP_RIGHT,
+  CORNER_BOTTOM_LEFT,
+  CORNER_BOTTOM_RIGHT,
+  CORNER_COUNT
+} Corner_t;
+
+typedef enum {
+  STEP_WAIT_FOR_TOUCH,     // target is shown, waiting for a touch
+  STEP_WAIT_FOR_RELEASE,   // touch stored, waiting until the finger is lifted
+  STEP_FINISH              // all corners done: calculate + calibrate ADC
+} CalibrationStep_t;
 
 typedef struct {
-    uint16_t x;
-    uint16_t y;
-} CalPoint_t;
+  uint16_t Left;   // upper left corner of the target on the display
+  uint16_t Top;
+} Target_t;
 
-static const RGB565_t COLOR_BLACK = { .R = 0,  .G = 0,  .B = 0  };
-static const RGB565_t COLOR_BLUE  = { .R = 0,  .G = 0,  .B = 31 };
-static const RGB565_t COLOR_WHITE = { .R = 31, .G = 63, .B = 31 };
-
-static const uint16_t cornerPos[4][2] = {
-    { 0,                          0                           },
-    { LCD_WIDTH - CAL_OBJ_SIZE,   0                           },
-    { 0,                          LCD_HEIGHT - CAL_OBJ_SIZE   },
-    { LCD_WIDTH - CAL_OBJ_SIZE,   LCD_HEIGHT - CAL_OBJ_SIZE   }
+// Position of the target for each corner.
+static Target_t const targets[CORNER_COUNT] = {
+  [CORNER_TOP_LEFT]     = { 0,                        0                         },
+  [CORNER_TOP_RIGHT]    = { LCD_WIDTH  - TARGET_SIZE, 0                         },
+  [CORNER_BOTTOM_LEFT]  = { 0,                        LCD_HEIGHT - TARGET_SIZE  },
+  [CORNER_BOTTOM_RIGHT] = { LCD_WIDTH  - TARGET_SIZE, LCD_HEIGHT - TARGET_SIZE  },
 };
 
-static CalPoint_t rawCorners[4];
-static Tsc_Calibration_t calData;
-static uint8_t currentCorner = 0;
-static bool waitForRelease = false;
-static bool touchCalibrated = false;
-static bool adcCalibrated = false;
+static RGB565_t const TARGET_ACTIVE = { .R = 31, .G = 32, .B = 0  };   // orange
+static RGB565_t const TARGET_DONE   = { .R = 0,  .G = 50, .B = 10 };   // green
 
-static void DrawCorner(uint8_t index, RGB565_t color) {
-    Lcd_FillRectangle(cornerPos[index][0], cornerPos[index][1],
-                      CAL_OBJ_SIZE, CAL_OBJ_SIZE, color);
+
+// Data
+
+static uint16_t          rawX[CORNER_COUNT];
+static uint16_t          rawY[CORNER_COUNT];
+static Corner_t          corner;
+static CalibrationStep_t step;
+static bool              touchDone;
+
+
+// Helpers
+
+static void Target_Draw(Corner_t c, RGB565_t color)
+{
+  Lcd_FillRectangle(targets[c].Left, targets[c].Top, TARGET_SIZE, TARGET_SIZE, color);
 }
 
-// Calculates scale and offset so that Tsc_ToLcd returns display coordinates:
-//   lcd = scale * (tsc - offset)
-// The user touches the center of each square, which is CAL_OBJ_SIZE / 2
-// pixels away from the display edge.
-static void CalculateCalibration(void) {
-    float left   = ((float)rawCorners[0].x + (float)rawCorners[2].x) / 2.0f;
-    float right  = ((float)rawCorners[1].x + (float)rawCorners[3].x) / 2.0f;
-    float top    = ((float)rawCorners[0].y + (float)rawCorners[1].y) / 2.0f;
-    float bottom = ((float)rawCorners[2].y + (float)rawCorners[3].y) / 2.0f;
+// Calculates scale and offset for one axis:  lcd = scale * (tsc - offset)
+// lowTsc / highTsc: averaged raw values at the two target centers lowLcd / highLcd.
+static void Axis_Calculate(float lowTsc, float highTsc, float lowLcd, float highLcd,
+                           float * scale, float * offset)
+{
+  float tscDistance = highTsc - lowTsc;
 
-    // Distance between the square centers: in pixels / in raw TSC units.
-    calData.x_scale = 1.0f;
-    calData.y_scale = 1.0f;
-    if (right != left) {
-        calData.x_scale = (float)(LCD_WIDTH - CAL_OBJ_SIZE) / (right - left);
-    }
-    if (bottom != top) {
-        calData.y_scale = (float)(LCD_HEIGHT - CAL_OBJ_SIZE) / (bottom - top);
-    }
-
-    // Raw TSC value which corresponds to pixel 0.
-    calData.x_offset = left - ((float)CAL_OBJ_SIZE / 2.0f) / calData.x_scale;
-    calData.y_offset = top  - ((float)CAL_OBJ_SIZE / 2.0f) / calData.y_scale;
-
-    Tsc_SetCalibration(&calData);
+  *scale  = (tscDistance != 0.0f) ? (highLcd - lowLcd) / tscDistance : 1.0f;
+  *offset = lowTsc - lowLcd / *scale;
 }
 
-static void Enter(void) {
-    currentCorner = 0;
-    waitForRelease = false;
-    touchCalibrated = false;
+// Uses the four stored corners to calibrate the touch screen.
+static void Touch_ApplyCalibration(void)
+{
+  Tsc_Calibration_t calibration;
 
-    // Calibrate and enable the ADC. If this fails, it is repeated in Process.
-    adcCalibrated = (Adc_Calibrate() == 0);
+  // Left / right: average of the two corners on that side (same for top / bottom).
+  float left   = ((float)rawX[CORNER_TOP_LEFT]    + (float)rawX[CORNER_BOTTOM_LEFT])  / 2.0f;
+  float right  = ((float)rawX[CORNER_TOP_RIGHT]   + (float)rawX[CORNER_BOTTOM_RIGHT]) / 2.0f;
+  float top    = ((float)rawY[CORNER_TOP_LEFT]    + (float)rawY[CORNER_TOP_RIGHT])    / 2.0f;
+  float bottom = ((float)rawY[CORNER_BOTTOM_LEFT] + (float)rawY[CORNER_BOTTOM_RIGHT]) / 2.0f;
 
-    Lcd_FillRectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
-    DrawCorner(currentCorner, COLOR_BLUE);
+  // The user touches the center of each target.
+  Axis_Calculate(left, right,
+                 (float)TARGET_CENTER, (float)(LCD_WIDTH - TARGET_CENTER),
+                 &calibration.x_scale, &calibration.x_offset);
+  Axis_Calculate(top, bottom,
+                 (float)TARGET_CENTER, (float)(LCD_HEIGHT - TARGET_CENTER),
+                 &calibration.y_scale, &calibration.y_offset);
+
+  Tsc_SetCalibration(&calibration);
 }
 
-static State_t const * Process(void) {
-    bool touched = false;
-    uint16_t x = 0;
-    uint16_t y = 0;
 
-    Tsc_Read(&touched, &x, &y, CAL_SAMPLES);
+// State functions
 
-    // Wait for release
-    if (waitForRelease) {
-        if (!touched) {
-            waitForRelease = false;
+static void Enter(void)
+{
+  corner    = CORNER_TOP_LEFT;
+  step      = STEP_WAIT_FOR_TOUCH;
+  touchDone = false;
 
-            if (currentCorner < 4) {
-                // Mark next corner
-                DrawCorner(currentCorner, COLOR_BLUE);
-            }
-        }
-        return &State_Calibration;
-    }
-
-    // All four corners are done: finish touch and ADC calibration.
-    if (currentCorner >= 4) {
-        if (!touchCalibrated) {
-            CalculateCalibration();
-            touchCalibrated = true;
-        }
-        if (!adcCalibrated) {
-            adcCalibrated = (Adc_Calibrate() == 0);
-        }
-        if (adcCalibrated) {
-            return &State_Oscilloscope;  // Both calibrations done
-        }
-        return &State_Calibration;
-    }
-
-    // Store touch and mark corner
-    if (touched) {
-        rawCorners[currentCorner].x = x;
-        rawCorners[currentCorner].y = y;
-
-        DrawCorner(currentCorner, COLOR_WHITE);
-        currentCorner++;
-        waitForRelease = true;
-    }
-
-    return &State_Calibration;
+  Lcd_FillRectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, RGB565_BLACK);
+  Target_Draw(corner, TARGET_ACTIVE);
 }
 
-static void Exit(void) {
-    Lcd_FillRectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
+static State_t const * Process(void)
+{
+  bool     touched = false;
+  uint16_t x = 0;
+  uint16_t y = 0;
+
+  switch(step)
+  {
+    case STEP_WAIT_FOR_TOUCH:
+      Tsc_Read(&touched, &x, &y, TOUCH_SAMPLES);
+      if(touched)
+      {
+        rawX[corner] = x;
+        rawY[corner] = y;
+        Target_Draw(corner, TARGET_DONE);
+        step = STEP_WAIT_FOR_RELEASE;
+      }
+      break;
+
+    case STEP_WAIT_FOR_RELEASE:
+      Tsc_Read(&touched, &x, &y, 1);
+      if(!touched)
+      {
+        corner++;
+        if(corner < CORNER_COUNT)
+        {
+          Target_Draw(corner, TARGET_ACTIVE);
+          step = STEP_WAIT_FOR_TOUCH;
+        }
+        else
+        {
+          step = STEP_FINISH;
+        }
+      }
+      break;
+
+    case STEP_FINISH:
+      if(!touchDone)
+      {
+        Touch_ApplyCalibration();
+        touchDone = true;
+      }
+      // Calibrate and enable the ADC; repeated in the next call on error.
+      if(Adc_Calibrate() == ADC_ERROR_NONE)
+      {
+        return &State_Oscilloscope;
+      }
+      break;
+  }
+
+  return &State_Calibration;
+}
+
+static void Exit(void)
+{
+  Lcd_FillRectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, RGB565_BLACK);
 }
 
 State_t const State_Calibration = { Enter, Process, Exit };

@@ -8,9 +8,7 @@
 #include <stddef.h>
 
 
-/*******************************************************************************
-  Private definitions
-*******************************************************************************/
+// Private definitions
 
 // Number of TSC samples which are averaged for one touch position.
 #define DISPLAY_TSC_SAMPLES   16U
@@ -44,9 +42,7 @@ static RGB565_t const DISABLED_BORDER = { .R = 16, .G = 32, .B = 16 };
 static RGB565_t const DISABLED_TEXT   = { .R = 16, .G = 32, .B = 16 };
 
 
-/*******************************************************************************
-  Private variables
-*******************************************************************************/
+// Private variables
 
 static Display_Softkey_t Display_Softkeys[DISPLAY_SOFTKEY_COUNT];
 
@@ -55,9 +51,7 @@ static Display_Softkey_t Display_Softkeys[DISPLAY_SOFTKEY_COUNT];
 static bool Display_WasTouched = false;
 
 
-/*******************************************************************************
-  Private functions
-*******************************************************************************/
+// Private functions
 
 static bool Display_IsValidId(int id)
 {
@@ -167,9 +161,7 @@ static int Display_SetEnabled(int id, bool enabled)
 }
 
 
-/*******************************************************************************
-  Public functions
-*******************************************************************************/
+// Public functions
 
 int Display_SetSoftkey(
   int id,

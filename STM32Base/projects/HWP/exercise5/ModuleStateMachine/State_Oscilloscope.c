@@ -1,217 +1,300 @@
+// State Oscilloscope
+//
+// Upper area: 4 softkeys (Start, Clear, Minimum, Maximum).
+// Lower area: chart with 240 x 240 pixels for 48 samples of the potentiometer.
+// The timer callback only puts an event into the queue; the conversion and all
+// display output are done in Process().
 #include "StateMachine.h"
 #include "Adc.h"
 #include "Display.h"
 #include "EventQueue.h"
 #include "Lcd.h"
 #include "Timer.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
-#define SAMPLE_COUNT     48U
-#define SAMPLE_DISTANCE  5
-#define SAMPLE_PERIOD_MS 100
-#define ADC_MAX          4095
-#define CHART_HEIGHT     240
-#define CHART_TOP        (LCD_HEIGHT - CHART_HEIGHT)
-#define MARKER_SIZE      7
 
-#define OSC_TIMER_ID     TIMER_ID_TIM16
+// Configuration
 
-#define EVENT_SAMPLE     1
+// Measurement
+#define MEASUREMENT_SAMPLES     48      // samples per measurement
+#define MEASUREMENT_INTERVAL    100     // ms between two samples
+#define MEASUREMENT_TIMER       TIMER_ID_TIM7
+#define ADC_FULL_SCALE          4095U   // 12 bit -> VDDA
 
-#define ID_START    0
-#define ID_CLEAR    1
-#define ID_MINIMUM  2
-#define ID_MAXIMUM  3
+// Chart (lower 240 x 240 pixels of the display)
+#define CHART_X                 0
+#define CHART_WIDTH             LCD_WIDTH
+#define CHART_HEIGHT            240
+#define CHART_Y                 (LCD_HEIGHT - CHART_HEIGHT)
+#define CHART_STEP              (CHART_WIDTH / MEASUREMENT_SAMPLES)   // 5 px
+#define MARKER_HALF             3       // marker = 7 x 7 px
+
+// Softkeys: 2 x 2 grid in the upper area
+#define KEY_WIDTH               108
+#define KEY_HEIGHT              30
+#define KEY_COLUMN_1            8
+#define KEY_COLUMN_2            124
+#define KEY_ROW_1               6
+#define KEY_ROW_2               44
+
+// Event type used by the timer callback
+#define EVENT_TYPE_SAMPLE_DUE   10
+
+enum {
+  KEY_START,
+  KEY_CLEAR,
+  KEY_MINIMUM,
+  KEY_MAXIMUM,
+  KEY_COUNT
+};
 
 typedef enum {
-    PHASE_EMPTY,
-    PHASE_COLLECTING,
-    PHASE_COMPLETE
-} Phase_t;
-
-static Phase_t phase = PHASE_EMPTY;
-static uint16_t samples[SAMPLE_COUNT];
-static uint8_t sampleCount = 0;
-
-static volatile int lastAdcError = 0;
+  SCOPE_IDLE,        // chart is empty
+  SCOPE_MEASURING,   // samples are being collected
+  SCOPE_DONE,        // all 48 samples have been collected
+  SCOPE_MODE_COUNT
+} ScopeMode_t;
 
 
-static void OnTimer(int id) {
-    (void)id;
-    Event_t event = { EVENT_SAMPLE, 0, 0, 0 };
-    EventQueue_Put(&event);
+// Data
+
+typedef struct {
+  uint16_t Value[MEASUREMENT_SAMPLES];
+  uint8_t  Count;
+} Measurement_t;
+
+static Measurement_t measurement;
+static ScopeMode_t   mode = SCOPE_IDLE;
+
+// Enabled softkeys per mode (table from the exercise).
+static bool const keyEnabled[SCOPE_MODE_COUNT][KEY_COUNT] = {
+  //                 Start  Clear  Minimum Maximum
+  [SCOPE_IDLE]      = { true,  false, false,  false },
+  [SCOPE_MEASURING] = { false, false, false,  false },
+  [SCOPE_DONE]      = { true,  true,  true,   true  },
+};
+
+
+// Chart
+
+// Converts an ADC value to a display row: 0 -> bottom row, 4095 -> top row.
+static int Chart_Row(uint16_t value)
+{
+  uint32_t height = (uint32_t)value * (CHART_HEIGHT - 1U) / ADC_FULL_SCALE;
+  return (CHART_Y + CHART_HEIGHT - 1) - (int)height;
 }
 
-static void SampleTimer_Start(void) {
-    EventQueue_Clear();
-    Timer_Enable(OSC_TIMER_ID, OnTimer, SAMPLE_PERIOD_MS, TIME_UNIT_MS, true);
+// Fills a rectangle, clipped to the chart area (never draws over the softkeys).
+static void Chart_Fill(int left, int top, int right, int bottom, RGB565_t color)
+{
+  if(left   < CHART_X)                    { left   = CHART_X; }
+  if(top    < CHART_Y)                    { top    = CHART_Y; }
+  if(right  > CHART_X + CHART_WIDTH - 1)  { right  = CHART_X + CHART_WIDTH - 1; }
+  if(bottom > CHART_Y + CHART_HEIGHT - 1) { bottom = CHART_Y + CHART_HEIGHT - 1; }
+
+  if((right >= left) && (bottom >= top))
+  {
+    Lcd_FillRectangle((uint_fast16_t)left, (uint_fast16_t)top,
+                      (uint_fast16_t)(right - left + 1),
+                      (uint_fast16_t)(bottom - top + 1), color);
+  }
 }
 
-static void SampleTimer_Stop(void) {
-    Timer_Disable(OSC_TIMER_ID);
+static void Chart_Clear(void)
+{
+  Chart_Fill(CHART_X, CHART_Y, CHART_X + CHART_WIDTH - 1,
+             CHART_Y + CHART_HEIGHT - 1, RGB565_BLACK);
+}
+
+// Adds the sample with the given index: a vertical segment from the previous
+// sample and a horizontal segment of CHART_STEP pixels.
+static void Chart_AddSample(uint8_t index)
+{
+  int column = CHART_X + index * CHART_STEP;
+  int row    = Chart_Row(measurement.Value[index]);
+
+  if(index > 0)
+  {
+    int previous = Chart_Row(measurement.Value[index - 1]);
+    int upper    = (row < previous) ? row : previous;
+    int lower    = (row < previous) ? previous : row;
+    Chart_Fill(column, upper, column, lower, RGB565_GREEN);
+  }
+  Chart_Fill(column, row, column + CHART_STEP, row, RGB565_GREEN);
+}
+
+// Draws a 7 x 7 px frame around the sample with the given index.
+static void Chart_Mark(uint8_t index, RGB565_t color)
+{
+  int cx = CHART_X + index * CHART_STEP;
+  int cy = Chart_Row(measurement.Value[index]);
+  int l = cx - MARKER_HALF, r = cx + MARKER_HALF;
+  int t = cy - MARKER_HALF, b = cy + MARKER_HALF;
+
+  Chart_Fill(l, t, r, t, color);   // top
+  Chart_Fill(l, b, r, b, color);   // bottom
+  Chart_Fill(l, t, l, b, color);   // left
+  Chart_Fill(r, t, r, b, color);   // right
 }
 
 
-static void FillClipped(int x, int y, int w, int h, RGB565_t color) {
-    int x1 = x + w;
-    int y1 = y + h;
+// Measurement
 
-    if (x < 0) x = 0;
-    if (y < CHART_TOP) y = CHART_TOP;
-    if (x1 > LCD_WIDTH) x1 = LCD_WIDTH;
-    if (y1 > LCD_HEIGHT) y1 = LCD_HEIGHT;
-
-    if ((x1 > x) && (y1 > y)) {
-        Lcd_FillRectangle((uint_fast16_t)x, (uint_fast16_t)y,
-                          (uint_fast16_t)(x1 - x), (uint_fast16_t)(y1 - y), color);
-    }
+// Index of the smallest sample; the first one if several share the value.
+static uint8_t Measurement_IndexOfMinimum(void)
+{
+  uint8_t result = 0;
+  for(uint8_t i = 1; i < measurement.Count; i++)
+  {
+    if(measurement.Value[i] < measurement.Value[result]) { result = i; }
+  }
+  return result;
 }
 
-static int SampleToY(uint16_t value) {
-    return (LCD_HEIGHT - 1) - (int)(((uint32_t)value * (CHART_HEIGHT - 1)) / ADC_MAX);
+// Index of the largest sample; the first one if several share the value.
+static uint8_t Measurement_IndexOfMaximum(void)
+{
+  uint8_t result = 0;
+  for(uint8_t i = 1; i < measurement.Count; i++)
+  {
+    if(measurement.Value[i] > measurement.Value[result]) { result = i; }
+  }
+  return result;
 }
 
-static void ClearChart(void) {
-    Lcd_FillRectangle(0, CHART_TOP, LCD_WIDTH, CHART_HEIGHT, RGB565_BLACK);
+// Timer callback (interrupt context): only signals that a sample is due.
+static void Measurement_OnTimer(int id)
+{
+  (void)id;
+  Event_t event = { .EventType = EVENT_TYPE_SAMPLE_DUE };
+  EventQueue_Put(&event);
 }
 
-static void DrawSample(uint8_t index) {
-    int x = index * SAMPLE_DISTANCE;
-    int y = SampleToY(samples[index]);
 
-    int width = SAMPLE_DISTANCE + 1;
-    if (width > LCD_WIDTH - x) {
-        width = LCD_WIDTH - x;
-    }
-    FillClipped(x, y, width, 1, RGB565_GREEN);
+// Mode handling
 
-    if (index > 0) {
-        int yPrev = SampleToY(samples[index - 1]);
-        int top = (y < yPrev) ? y : yPrev;
-        int bottom = (y < yPrev) ? yPrev : y;
-        FillClipped(x, top, 1, bottom - top + 1, RGB565_GREEN);
-    }
+static void Scope_SetMode(ScopeMode_t newMode)
+{
+  mode = newMode;
+
+  for(int key = 0; key < KEY_COUNT; key++)
+  {
+    if(keyEnabled[mode][key]) { Display_EnableSoftkey(key); }
+    else                      { Display_DisableSoftkey(key); }
+  }
 }
 
-static uint8_t FindExtreme(bool maximum) {
-    uint8_t best = 0;
-    for (uint8_t i = 1; i < sampleCount; i++) {
-        if (maximum ? (samples[i] > samples[best]) : (samples[i] < samples[best])) {
-            best = i;
+static void Scope_StopMeasurement(ScopeMode_t nextMode)
+{
+  Timer_Disable(MEASUREMENT_TIMER);
+  Scope_SetMode(nextMode);
+}
+
+// Called from Process() for every EVENT_TYPE_SAMPLE_DUE.
+static void Scope_TakeSample(void)
+{
+  uint16_t value;
+
+  if(Adc_Read(ADC_CHANNEL_POTENTIOMETER, &value) != ADC_ERROR_NONE)
+  {
+    measurement.Count = 0;
+    Chart_Clear();
+    Scope_StopMeasurement(SCOPE_IDLE);   // measurement failed
+    return;
+  }
+
+  uint8_t index = measurement.Count++;
+  measurement.Value[index] = value;
+  Chart_AddSample(index);
+
+  if(measurement.Count == MEASUREMENT_SAMPLES)
+  {
+    Scope_StopMeasurement(SCOPE_DONE);
+  }
+}
+
+
+// Softkey callbacks
+
+static void Key_OnPressed(int id)
+{
+  switch(id)
+  {
+    case KEY_START:
+      measurement.Count = 0;
+      Chart_Clear();
+      EventQueue_Clear();
+      Scope_SetMode(SCOPE_MEASURING);
+      Timer_Enable(MEASUREMENT_TIMER, Measurement_OnTimer,
+                   MEASUREMENT_INTERVAL, TIME_UNIT_MS, true);
+      break;
+
+    case KEY_CLEAR:
+      measurement.Count = 0;
+      Chart_Clear();
+      Scope_SetMode(SCOPE_IDLE);
+      break;
+
+    case KEY_MINIMUM:
+      Chart_Mark(Measurement_IndexOfMinimum(), RGB565_BLUE);
+      break;
+
+    case KEY_MAXIMUM:
+      Chart_Mark(Measurement_IndexOfMaximum(), RGB565_RED);
+      break;
+
+    default:
+      break;
+  }
+}
+
+
+// State functions
+
+static void Enter(void)
+{
+  measurement.Count = 0;
+  Timer_Initialize(MEASUREMENT_TIMER);
+  Lcd_FillRectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, RGB565_BLACK);
+
+  Display_SetSoftkey(KEY_START,   KEY_COLUMN_1, KEY_ROW_1, KEY_WIDTH, KEY_HEIGHT, "Start",   Key_OnPressed);
+  Display_SetSoftkey(KEY_CLEAR,   KEY_COLUMN_2, KEY_ROW_1, KEY_WIDTH, KEY_HEIGHT, "Clear",   Key_OnPressed);
+  Display_SetSoftkey(KEY_MINIMUM, KEY_COLUMN_1, KEY_ROW_2, KEY_WIDTH, KEY_HEIGHT, "Minimum", Key_OnPressed);
+  Display_SetSoftkey(KEY_MAXIMUM, KEY_COLUMN_2, KEY_ROW_2, KEY_WIDTH, KEY_HEIGHT, "Maximum", Key_OnPressed);
+
+  Scope_SetMode(SCOPE_IDLE);
+}
+
+static State_t const * Process(void)
+{
+  Display_CheckSoftkeys();
+
+  Event_t event;
+  while(EventQueue_Get(&event) == 0)
+  {
+    switch(event.EventType)
+    {
+      case EVENT_TYPE_SAMPLE_DUE:
+        if(mode == SCOPE_MEASURING)
+        {
+          Scope_TakeSample();
         }
+        break;
+
+      default:
+        break;
     }
-    return best;
+  }
+
+  return &State_Oscilloscope;
 }
 
-static void MarkSample(uint8_t index, RGB565_t color) {
-    int half = MARKER_SIZE / 2;
-    int x = index * SAMPLE_DISTANCE - half;
-    int y = SampleToY(samples[index]) - half;
-
-    FillClipped(x, y, MARKER_SIZE, 1, color);
-    FillClipped(x, y + MARKER_SIZE - 1, MARKER_SIZE, 1, color);
-    FillClipped(x, y, 1, MARKER_SIZE, color);
-    FillClipped(x + MARKER_SIZE - 1, y, 1, MARKER_SIZE, color);
-}
-
-
-static void SetPhase(Phase_t newPhase) {
-    phase = newPhase;
-
-    if (phase != PHASE_COLLECTING) {
-        Display_EnableSoftkey(ID_START);
-    } else {
-        Display_DisableSoftkey(ID_START);
-    }
-
-    if (phase == PHASE_COMPLETE) {
-        Display_EnableSoftkey(ID_CLEAR);
-        Display_EnableSoftkey(ID_MINIMUM);
-        Display_EnableSoftkey(ID_MAXIMUM);
-    } else {
-        Display_DisableSoftkey(ID_CLEAR);
-        Display_DisableSoftkey(ID_MINIMUM);
-        Display_DisableSoftkey(ID_MAXIMUM);
-    }
-}
-
-static void OnStart(int id) {
-    (void)id;
-    ClearChart();
-    sampleCount = 0;
-    SetPhase(PHASE_COLLECTING);
-    SampleTimer_Start();
-}
-
-static void OnClear(int id) {
-    (void)id;
-    ClearChart();
-    sampleCount = 0;
-    SetPhase(PHASE_EMPTY);
-}
-
-static void OnMinimum(int id) {
-    (void)id;
-    MarkSample(FindExtreme(false), RGB565_BLUE);
-}
-
-static void OnMaximum(int id) {
-    (void)id;
-    MarkSample(FindExtreme(true), RGB565_RED);
-}
-
-
-static void TakeSample(void) {
-    uint16_t value = 0;
-
-    int error = Adc_Read(ADC_CHANNEL_POTENTIOMETER, &value);
-    if (error) {
-        lastAdcError = error;
-        SampleTimer_Stop();
-        SetPhase(PHASE_EMPTY);
-        return;
-    }
-
-    samples[sampleCount] = value;
-    DrawSample(sampleCount);
-    sampleCount++;
-
-    if (sampleCount >= SAMPLE_COUNT) {
-        SampleTimer_Stop();
-        SetPhase(PHASE_COMPLETE);
-    }
-}
-
-static void Enter(void) {
-    sampleCount = 0;
-    Timer_Initialize(OSC_TIMER_ID);
-    Lcd_FillRectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, RGB565_BLACK);
-
-    Display_SetSoftkey(ID_START,   8,   6,  108, 30, "Start",   OnStart);
-    Display_SetSoftkey(ID_CLEAR,   124, 6,  108, 30, "Clear",   OnClear);
-    Display_SetSoftkey(ID_MINIMUM, 8,   44, 108, 30, "Minimum", OnMinimum);
-    Display_SetSoftkey(ID_MAXIMUM, 124, 44, 108, 30, "Maximum", OnMaximum);
-
-    SetPhase(PHASE_EMPTY);
-}
-
-static State_t const * Process(void) {
-    Display_CheckSoftkeys();
-
-    Event_t event;
-    while (EventQueue_Get(&event) == 0) {
-        if ((event.EventType == EVENT_SAMPLE) && (phase == PHASE_COLLECTING)) {
-            TakeSample();
-        }
-    }
-
-    return &State_Oscilloscope;
-}
-
-static void Exit(void) {
-    SampleTimer_Stop();
-    Lcd_FillRectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, RGB565_BLACK);
+static void Exit(void)
+{
+  Timer_Disable(MEASUREMENT_TIMER);
+  Lcd_FillRectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, RGB565_BLACK);
 }
 
 State_t const State_Oscilloscope = { Enter, Process, Exit };

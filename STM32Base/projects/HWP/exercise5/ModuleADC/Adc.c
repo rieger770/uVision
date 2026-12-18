@@ -20,9 +20,7 @@ static uint8_t const Adc_ChannelNumbers[ADC_CHANNEL_COUNT] = {
 };
 
 
-/*******************************************************************************
-  Private functions
-*******************************************************************************/
+// Private functions
 
 // Stops an ongoing conversion and disables the ADC.
 // [RM] 13.4.3 ADC on-off control
@@ -89,9 +87,7 @@ static int Adc_Enable(void)
 }
 
 
-/*******************************************************************************
-  Public functions
-*******************************************************************************/
+// Public functions
 
 int Adc_Initialize(void)
 {
