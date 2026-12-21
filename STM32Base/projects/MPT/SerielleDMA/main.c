@@ -20,38 +20,37 @@ static uint32_t String_GetLength(const char* str)
 // DMA1 channel 7 = USART3_TX
 static void DMA_Initialize(void)
 {
-	RCC->AHBENR |= RCC_AHBENR_DMA1EN;
+	RCC->AHBENR |= RCC_AHBENR_DMA1EN;             // enable clock for DMA1
 
-	DMA1_Channel7->CPAR = (uint32_t)&USART3->TDR; // destination
+	DMA1_Channel7->CPAR = (uint32_t)&USART3->TDR; // destination: transmit register of USART3
+	DMA1_Channel7->CCR = DMA_CCR_DIR              // direction: memory -> peripheral
+	                   | DMA_CCR_MINC             // increment memory address after each char
+	                   | DMA_CCR_TCIE;            // interrupt when transfer is complete
 
-	// memory -> peripheral, increment memory address, 8 bit, normal mode
-	DMA1_Channel7->CCR = DMA_CCR_DIR | DMA_CCR_MINC | DMA_CCR_TCIE;
+	USART3->CR3 |= USART_CR3_DMAT;                // USART3 requests data from DMA
 
-	USART3->CR3 |= USART_CR3_DMAT; // UART requests data from DMA
-
-	NVIC_EnableIRQ(DMA1_Channel4_5_6_7_IRQn);
+	NVIC_EnableIRQ(DMA1_Channel4_5_6_7_IRQn);     // allow DMA interrupt in NVIC
 }
 
 static void DMA_StartTransfer(const char* data, uint32_t length)
 {
-	DMA1_Channel7->CCR &= ~DMA_CCR_EN;    // must be off to change the settings
+	DMA1_Channel7->CCR &= ~DMA_CCR_EN;    // channel off, otherwise settings are locked
 
-	DMA1_Channel7->CMAR = (uint32_t)data; // source
-	DMA1_Channel7->CNDTR = length;
+	DMA1_Channel7->CMAR = (uint32_t)data; // source: text in SRAM
+	DMA1_Channel7->CNDTR = length;        // number of bytes to transfer
 
-	DMA1->IFCR = DMA_IFCR_CGIF7;          // clear old flags
-	USART3->ICR = USART_ICR_TCCF;
+	DMA1->IFCR = DMA_IFCR_CGIF7;          // clear old DMA flags of channel 7
+	USART3->ICR = USART_ICR_TCCF;         // clear transmission complete flag of USART3
 
-	DMA1_Channel7->CCR |= DMA_CCR_EN;
+	DMA1_Channel7->CCR |= DMA_CCR_EN;     // channel on, transfer starts
 }
 
 void DMA1_Channel4_5_6_7_IRQHandler(void)
 {
-	// transfer complete
-	if(DMA1->ISR & DMA_ISR_TCIF7)
+	if(DMA1->ISR & DMA_ISR_TCIF7)         // channel 7: transfer complete?
 	{
-		DMA1->IFCR = DMA_IFCR_CTCIF7;
-		LED_On(LED4);
+		DMA1->IFCR = DMA_IFCR_CTCIF7;     // clear flag by writing 1
+		LED_On(LED4);                     // show that all data is transferred
 	}
 }
 
